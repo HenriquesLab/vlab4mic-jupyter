@@ -304,6 +304,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
             fluorophore_parameters = copy.deepcopy(experiment.fluorophore_parameters_template)
             probe_fluorophore = probes_gui["fluorophore_name"].value
             fluorophore_parameters["emission"]["photon_yield"] = probes_gui["photon_yield"].value
+            fluorophore_parameters["emission"]["photobleaching_rate"] = probes_gui["photobleaching_rate"].value
             if save_new_fluorophore:
                 config_fluorophore_dir = local_configuration_dir / "fluorophores"
                 if config_fluorophore_dir.exists():
@@ -750,6 +751,15 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         step=1,
         continuous_update=False,
     )
+    probes_gui.add_float_slider(
+        tag="photobleaching_rate",
+        description="Photobleaching rate (/second)",
+        min=0.0001,
+        max=100,
+        value=0,
+        step=0.0001,
+        continuous_update=False,
+    )
     probes_gui.add_text(
         tag="fluorophore_name",
         description="Fluorophore name:",
@@ -879,6 +889,9 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         )
         probe_widgets_visibility["photon_yield"] = (
             not probe_widgets_visibility["photon_yield"]
+        )
+        probe_widgets_visibility["photobleaching_rate"] = (
+            not probe_widgets_visibility["photobleaching_rate"]
         )
         probe_widgets_visibility["fluorophore_name"] = (
             not probe_widgets_visibility["fluorophore_name"]
