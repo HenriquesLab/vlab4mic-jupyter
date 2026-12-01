@@ -304,7 +304,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
             fluorophore_parameters = copy.deepcopy(experiment.fluorophore_parameters_template)
             probe_fluorophore = probes_gui["fluorophore_name"].value
             fluorophore_parameters["emission"]["photon_yield"] = probes_gui["photon_yield"].value
-            fluorophore_parameters["emission"]["photobleaching_rate"] = probes_gui["photobleaching_rate"].value
+            fluorophore_parameters["emission"]["photobleaching_rate"] = float(probes_gui["photobleaching_rate"].value)
             if save_new_fluorophore:
                 config_fluorophore_dir = local_configuration_dir / "fluorophores"
                 if config_fluorophore_dir.exists():
@@ -751,14 +751,30 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         step=1,
         continuous_update=False,
     )
-    probes_gui.add_float_slider(
+    # Generate photobleaching rate options with varying step sizes
+    photobleaching_options = []
+    # 0.0001 to 0.001 in steps of 0.0001
+    photobleaching_options.extend([round(x, 4) for x in np.arange(0.0001, 0.0011, 0.0001)])
+    # 0.001 to 0.01 in steps of 0.001
+    photobleaching_options.extend([round(x, 4) for x in np.arange(0.001, 0.011, 0.001)])
+    # 0.01 to 0.1 in steps of 0.01
+    photobleaching_options.extend([round(x, 4) for x in np.arange(0.01, 0.11, 0.01)])
+    # 0.1 to 1 in steps of 0.1
+    photobleaching_options.extend([round(x, 4) for x in np.arange(0.1, 1.01, 0.1)])
+    # 1 to 10 in steps of 1
+    photobleaching_options.extend([round(x, 4) for x in np.arange(1, 11, 1)])
+    # 10 to 200 in steps of 10
+    photobleaching_options.extend([round(x, 4) for x in np.arange(10, 201, 10)])
+    # Remove duplicates and sort
+    photobleaching_options = sorted(list(set(photobleaching_options)))
+    # Add 0 (no photobleaching) at the start
+    photobleaching_options = [0] + photobleaching_options
+
+    probes_gui.add_dropdown(
         tag="photobleaching_rate",
         description="Photobleaching rate (/second)",
-        min=0.0001,
-        max=100,
-        value=0,
-        step=0.0001,
-        continuous_update=False,
+        options=[str(x) for x in photobleaching_options],
+        value="0",
     )
     probes_gui.add_text(
         tag="fluorophore_name",
