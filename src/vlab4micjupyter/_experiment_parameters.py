@@ -751,14 +751,12 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         step=1,
         continuous_update=False,
     )
-    probes_gui.add_float_slider(
+    probes_gui.add_float_text(
         tag="photobleaching_rate",
         description="Photobleaching rate (/second)",
-        min=0.001,
-        max=1,
         value=0,
-        step=0.01,
         continuous_update=False,
+        style={"description_width": "initial"},
     )
     probes_gui.add_text(
         tag="fluorophore_name",
