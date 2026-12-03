@@ -585,10 +585,14 @@ def ui_set_acq_params(experiment):
             nframes=nframes,
             channels=channels,
         )
+        experiment.update_modality(
+            modality_name=mod_id,
+            scanning=acquisition_gui["PointScanning"].value,
+        )
         acquisition_gui["current_parameters"].value = _mods_text_update(
             mods_text_base="Current acquisition parameters for modalities: ",
             mod_acq_params=experiment.selected_mods,
-            keys_to_use=["exp_time", "noise", "nframes", "channels",],
+            keys_to_use=["exp_time", "noise", "nframes", "channels"],
         )
 
     def preview_mod(b):
@@ -709,6 +713,9 @@ def ui_set_acq_params(experiment):
         print("Acquisition parameters cleared")
         with io.capture_output() as captured:
             experiment.reset_to_defaults(module="acquisitions", channels=imager_channels)
+        for mod_id in experiment.selected_mods:
+            experiment.update_modality(modality_name=mod_id, scanning=False)
+        acquisition_gui["PointScanning"].value = False
         acquisition_gui["current_parameters"].value = _mods_text_update(
             mods_text_base="Current acquisition parameters for modalities: ",
             mod_acq_params=experiment.selected_mods,
@@ -735,6 +742,8 @@ def ui_set_acq_params(experiment):
                 acq_params = "Default"
             else:
                 keys_subset = {key: acq_params[key] for key in keys_to_use}
+                scanning = experiment.imager.modalities[modality_name]["detector"].get("scanning", False)
+                keys_subset["scanning"] = scanning
                 #acq_params["exp_time"] = round(keys_subset["exp_time"], 3)
             mods_text += (
                 modality_name + ": " + "&emsp;" + str(keys_subset) + "<br>"
@@ -745,6 +754,11 @@ def ui_set_acq_params(experiment):
     selected_mods = list(experiment.imaging_modalities.keys())
     acquisition_gui.add_dropdown("modalities_dropdown", options=selected_mods)
     acquisition_gui.add_checkbox("Noise", description="Use Noise", value=True)
+    acquisition_gui.add_checkbox(
+        "PointScanning",
+        description="Point-scanning (exposure time is pixel dwell time)",
+        value=False,
+    )
     acquisition_gui.add_checkbox(
         "Channels", description="Use all channels", value=True
     )
@@ -820,6 +834,7 @@ def ui_set_acq_params(experiment):
     acq_widgets["modalities_dropdown"] = True
     acq_widgets["Exposure"] = True
     acq_widgets["Noise"] = True
+    acq_widgets["PointScanning"] = True
     acq_widgets["Clear"] = True
     acq_widgets["show_preview"] = True
     acq_widgets["show_as_volume"] = True
@@ -933,3 +948,92 @@ def ui_preview_results(experiment):
     gui.add_output("preview_results")
     gui["show_results"].on_click(show_results)
     return gui
+
+
+def ui_setup_experiment_with_seed(globals_dict=None):
+    """
+    Create a widget for setting up an experiment with optional random seed configuration.
+
+    Parameters
+    ----------
+    globals_dict : dict, optional
+        Global namespace dictionary to update my_experiment variable.
+        If provided, clicking Setup will update globals_dict["my_experiment"].
+        If None, returns a reference dict instead.
+
+    Returns
+    -------
+    EZInput
+        The widget GUI with integrated experiment setup controls.
+    """
+    from vlab4mic import experiments
+
+    setup_gui = EZInput(title="Setup Experiment")
+
+    # Create widgets
+    use_seed_checkbox = widgets.Checkbox(
+        value=False,
+        description="Use random seed for reproducibility",
+        indent=False,
+    )
+
+    seed_value_input = widgets.BoundedIntText(
+        value=1,
+        min=0,
+        max=4000000000,  # Practical maximum for seed values
+        description="Seed value:",
+        style={"description_width": "120px"},
+        disabled=False,
+    )
+
+    setup_button = widgets.Button(
+        description="Setup Random Seed",
+        button_style="info",
+        tooltip="Create experiment with or without random seed",
+    )
+
+    output_area = widgets.Output()
+
+    def on_setup_clicked(b):
+        with output_area:
+            clear_output()
+
+            if use_seed_checkbox.value:
+                # Checkbox is checked
+                seed_to_use = seed_value_input.value if seed_value_input.value else 1
+                new_experiment = experiments.ExperimentParametrisation(
+                    random_seed=seed_to_use
+                )
+                display(f"✓ Experiment created with random seed: {seed_to_use}")
+            else:
+                # Checkbox is not checked
+                new_experiment = experiments.ExperimentParametrisation()
+                display("✓ Experiment created without random seed (fresh randomness)")
+
+            # Update global namespace if provided
+            if globals_dict is not None:
+                globals_dict["my_experiment"] = new_experiment
+
+    setup_button.on_click(on_setup_clicked)
+
+    # Create layout
+    control_box = widgets.VBox(
+        [
+            use_seed_checkbox,
+            seed_value_input,
+            setup_button,
+        ]
+    )
+
+    # Add to GUI
+    setup_gui.elements["controls"] = control_box
+    setup_gui.elements["output"] = output_area
+
+    # Initialize with default experiment
+    new_experiment = experiments.ExperimentParametrisation()
+    if globals_dict is not None:
+        globals_dict["my_experiment"] = new_experiment
+    with output_area:
+        display("Experiment created with default parameters")
+
+    return setup_gui
