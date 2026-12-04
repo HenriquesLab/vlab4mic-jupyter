@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vlab4micjupyter"
-version = "0.2.0"
+version = "0.2.1"
 description = "Jupyter widgets for VLab4Mic"
 authors = [
     { name = "Damian Martinez", email = "jdmartinezigc@gmail.com" },
@@ -27,7 +27,7 @@ requires-python = ">= 3.10"
 # prompt and conflicts with the google-colab package. Local users who need a
 # notebook server install the `local` extra below.
 dependencies = [
-    "vlab4mic>=0.0.10",
+    "vlab4mic>=1.1.0",
     "ipywidgets>=7.7.1",
     "ipympl>=0.9.4",
     "ezinput>=0.0.6",
