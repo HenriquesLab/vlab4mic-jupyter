@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-04
+
+### Changed
+- Require `vlab4mic>=1.1.0`, which the distinguishability widgets need. Until
+  VLab4Mic 1.1 is on PyPI, pip installs 0.2.0 instead.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added
