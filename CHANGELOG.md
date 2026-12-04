@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-04
+
+### Added
+- `distinguishability_widgets`: widgets to score how well an experiment tells two
+  structures apart (independent realisations, cross-validated ROC AUC with bootstrap
+  interval, permutation p-value and null control, parameter sweeps), and widgets for
+  the simulation options of VLab4Mic 1.1: probe tilt and local-plane normals,
+  particles on the coverslip with a random tilt, position jitter, photon-limited SMLM
+  precision, pixel dwell time, photobleaching and export of positions as
+  ThunderSTORM-style CSV tables. Requires VLab4Mic 1.1.
+
 ## [0.1.0] - 2026-06-01
 
 ### Fixed
