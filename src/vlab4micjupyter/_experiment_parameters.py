@@ -1501,6 +1501,11 @@ def ui_select_modality(experiment):
         experiment.add_modality(modality_name=mod_names, save=True)
     experiment.build(modules=["imager"])
     modality_gui = EZInput(title="Modality selection")
+
+    # Widget group tags for visibility control
+    psf_tags = ["lateral_resolution_nm", "axial_resolution_nm"]
+    loc_tags = ["simulate_localistations", "lateral_precision", "axial_precision", "nlocalisations"]
+
     modality_gui.add_label(None, "Current modalities list:")
     modality_gui.add_HTML("message", "No modalities selected yet.")
 
@@ -1572,6 +1577,21 @@ def ui_select_modality(experiment):
         modality_gui["select_modalities"].disabled = True
         modality_gui["modality"].disabled = True
 
+    def _is_smlm_modality(mod_name):
+        """Return True if modality uses localisation rendering (SMLM-type)."""
+        if mod_name == "All":
+            return False
+        if mod_name in experiment.imaging_modalities:
+            info = experiment.imaging_modalities[mod_name]
+        elif mod_name in experiment.local_modalities_parameters:
+            info = experiment.local_modalities_parameters[mod_name]
+        else:
+            return False
+        emitters = info.get("emitters")
+        if emitters is None:
+            return False
+        return emitters.get("lateral_precision") is not None
+
     def update_plot(change):
         mod_name = modality_gui["modality"].value
 
@@ -1633,7 +1653,17 @@ def ui_select_modality(experiment):
                 modality_gui["nlocalisations"].value = nlocalisations
             else:
                 modality_gui["simulate_localistations"].value = False
-            
+
+            # If advanced params are currently open, refresh PSF/localisation group visibility
+            if widgets_visibility.get("pixelsize_nm", False):
+                is_smlm = _is_smlm_modality(mod_name)
+                for tag in psf_tags:
+                    widgets_visibility[tag] = not is_smlm
+                for tag in loc_tags:
+                    widgets_visibility[tag] = is_smlm
+                # psf_voxel_nm and psf_depth are always visible (common widgets)
+                update_widgets_visibility(modality_gui, widgets_visibility)
+
             modality_gui["preview_modality"].clear_output()
             with modality_gui["preview_modality"]:
                 display(
@@ -1813,30 +1843,23 @@ def ui_select_modality(experiment):
         update_widgets_visibility(modality_gui, widgets_visibility)
 
     def toggle_advanced_parameters(b):
-        widgets_visibility["psf_depth"] = not widgets_visibility["psf_depth"]
-        widgets_visibility["update_modality_params"] = not widgets_visibility[
-            "update_modality_params"
-        ]
+        advanced_open = not widgets_visibility["pixelsize_nm"]  # target state after toggle
+        is_smlm = _is_smlm_modality(modality_gui["modality"].value)
 
-        widgets_visibility["pixelsize_nm"] = not widgets_visibility["pixelsize_nm"]
-        widgets_visibility["lateral_resolution_nm"] = not widgets_visibility[
-            "lateral_resolution_nm"
-        ]
-        widgets_visibility["axial_resolution_nm"] = not widgets_visibility[
-            "axial_resolution_nm"
-        ]
-        widgets_visibility["psf_voxel_nm"] = not widgets_visibility["psf_voxel_nm"]
-        widgets_visibility["simulate_localistations"] = not widgets_visibility[
-            "simulate_localistations"        ]
-        widgets_visibility["lateral_precision"] = not widgets_visibility[
-            "lateral_precision"
-        ]
-        widgets_visibility["axial_precision"] = not widgets_visibility[
-            "axial_precision"
-        ]
-        widgets_visibility["nlocalisations"] = not widgets_visibility[
-            "nlocalisations"
-        ]
+        # Common: always toggle with advanced panel
+        widgets_visibility["pixelsize_nm"] = advanced_open
+        widgets_visibility["psf_voxel_nm"] = advanced_open
+        widgets_visibility["psf_depth"] = advanced_open
+        widgets_visibility["update_modality_params"] = advanced_open
+
+        # PSF group: only visible for non-SMLM modalities when advanced is open
+        for tag in psf_tags:
+            widgets_visibility[tag] = advanced_open and not is_smlm
+
+        # Localisation group: only visible for SMLM modalities when advanced is open
+        for tag in loc_tags:
+            widgets_visibility[tag] = advanced_open and is_smlm
+
         update_widgets_visibility(modality_gui, widgets_visibility)
 
     widgets_visibility = {}
