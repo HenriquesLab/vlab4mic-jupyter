@@ -314,6 +314,10 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         else:
             fluorophore_parameters = None
         as_linker = probes_gui["as_linker"].value
+        if probes_gui["tilt"].value:
+            probe_tilt_theta = probes_gui["tilt_theta"].value
+        else:
+            probe_tilt_theta = None
         if probes_gui["wobble"].value:
             probe_wobble_theta = probes_gui["wobble_theta"].value
         else:
@@ -360,6 +364,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
                 labelling_efficiency=labelling_efficiency,
                 probe_distance_to_epitope=probe_distance_to_epitope,
                 as_primary=as_linker,
+                probe_tilt_theta=probe_tilt_theta,
                 probe_wobble_theta=probe_wobble_theta,
                 probe_DoL=probe_DoL,
                 probe_fluorophore=probe_fluorophore,
@@ -389,6 +394,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
                 labelling_efficiency=labelling_efficiency,
                 probe_distance_to_epitope=probe_distance_to_epitope,
                 as_primary=as_linker,
+                probe_tilt_theta=probe_tilt_theta,
                 probe_wobble_theta=probe_wobble_theta,
                 probe_DoL=probe_DoL,
                 probe_fluorophore=probe_fluorophore,
@@ -403,6 +409,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
                 labelling_efficiency=labelling_efficiency,
                 probe_distance_to_epitope=probe_distance_to_epitope,
                 as_primary=as_linker,
+                probe_tilt_theta=probe_tilt_theta,
                 probe_wobble_theta=probe_wobble_theta,
                 probe_DoL=probe_DoL,
                 probe_fluorophore=probe_fluorophore,
@@ -687,6 +694,15 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         description="Model as primary with epitope for secondary probe",
         value=False,
     )
+    probes_gui.add_checkbox("tilt", description="Enable tilt", value=False)
+    probes_gui.add_float_slider(
+        "tilt_theta",
+        value=10,
+        min=0,
+        max=90,
+        step=1,
+        description="Tilt range (degrees)",
+    )
     probes_gui.add_checkbox("wobble", description="Enable wobble", value=False)
     probes_gui.add_float_slider(
         "wobble_theta",
@@ -862,6 +878,12 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         probe_widgets_visibility["as_linker"] = not probe_widgets_visibility[
             "as_linker"
         ]
+        probe_widgets_visibility["tilt"] = not probe_widgets_visibility[
+            "tilt"
+        ]
+        probe_widgets_visibility["tilt_theta"] = (
+            not probe_widgets_visibility["tilt_theta"]
+        )
         probe_widgets_visibility["wobble"] = not probe_widgets_visibility[
             "wobble"
         ]
