@@ -987,7 +987,7 @@ def ui_setup_experiment_with_seed(globals_dict=None):
     )
 
     setup_button = widgets.Button(
-        description="Setup Random Seed",
+        description="Setup Experiment",
         button_style="info",
         tooltip="Create experiment with or without random seed",
     )
