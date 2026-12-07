@@ -697,7 +697,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
     probes_gui.add_checkbox("tilt", description="Enable tilt", value=False)
     probes_gui.add_float_slider(
         "tilt_theta",
-        value=10,
+        value=0,
         min=0,
         max=90,
         step=1,
