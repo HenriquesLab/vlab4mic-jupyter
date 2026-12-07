@@ -24,6 +24,8 @@ Functions
 
 - select_structures_widget(comparison): the two structures to compare.
 - probe_orientation_widget(experiment): mean probe tilt and probe normals.
+- labelled_structures_widget(comparison): both structures labelled with the
+  current probe, side by side.
 - sample_geometry_widget(experiment): particles on the coverslip with a random
   tilt, or uniform orientations; random position jitter.
 - imaging_options_widget(experiment): photon-limited SMLM precision and pixel
@@ -180,6 +182,47 @@ def probe_orientation_widget(experiment):
               "Structure labelled again.")
 
     _action(gui, "apply", "Set probe orientation", apply, icon=update_icon, colour=update_colour)
+    gui.add_output("output")
+    return gui
+
+
+def labelled_structures_widget(comparison):
+    """
+    Widget to show both structures labelled with the current probe.
+
+    Run it after the probe (and its orientation) has been set. Each click
+    draws a new labelling of each structure; structure A is left as the
+    structure of the experiment.
+    """
+    gui = EZInput("Labelled_structures", width="60%")
+    gui.add_int_slider("emitter_plotsize", "Emitter size", min=0, max=30, value=1,
+                       remember_value=False)
+    gui.add_int_slider("source_plotsize", "Epitope size", min=0, max=30, value=1,
+                       remember_value=False)
+    gui.add_int_slider("hview", "Horizontal view", min=-90, max=90, value=0,
+                       remember_value=False)
+    gui.add_int_slider("vview", "Vertical view", min=-90, max=90, value=30,
+                       remember_value=False)
+
+    def show():
+        if len(comparison.structures) != 2:
+            raise ValueError("Select the two structures first (Step 1).")
+        fig = plt.figure(figsize=(10, 5))
+        try:
+            for k, name in enumerate(comparison.names):
+                _quiet(comparison.use, name)
+                ax = fig.add_subplot(1, 2, k + 1, projection="3d")
+                comparison.experiment.particle.gen_axis_plot(
+                    axis_object=ax, with_sources=True, axesoff=True,
+                    emitter_plotsize=gui["emitter_plotsize"].value,
+                    source_plotsize=gui["source_plotsize"].value,
+                    view_init=[gui["vview"].value, gui["hview"].value, 0])
+                ax.set_title(f"{'AB'[k]}: {name}")
+        finally:
+            _quiet(comparison.use, comparison.names[0])
+        plt.show()
+
+    _action(gui, "show", "Show both labelled structures", show)
     gui.add_output("output")
     return gui
 
