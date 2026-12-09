@@ -1504,7 +1504,7 @@ def ui_select_modality(experiment):
 
     # Widget group tags for visibility control
     psf_tags = ["lateral_resolution_nm", "axial_resolution_nm"]
-    loc_tags = ["simulate_localistations", "lateral_precision", "axial_precision", "nlocalisations"]
+    loc_tags = ["simulate_localistations", "lateral_precision", "axial_precision", "nlocalisations", "precision_model", "detection_psf_sigma_nm"]
 
     modality_gui.add_label(None, "Current modalities list:")
     modality_gui.add_HTML("message", "No modalities selected yet.")
@@ -1536,6 +1536,8 @@ def ui_select_modality(experiment):
         lateral_precision = modality_gui["lateral_precision"].value
         axial_precision = modality_gui["axial_precision"].value
         nlocalisations = modality_gui["nlocalisations"].value
+        precision_model = modality_gui["precision_model"].value
+        detection_psf_sigma_nm = modality_gui["detection_psf_sigma_nm"].value
         if selected_modality != "All":
             experiment.update_modality(
                 modality_name=selected_modality,
@@ -1548,6 +1550,8 @@ def ui_select_modality(experiment):
                 axial_precision=axial_precision,
                 nlocalisations=nlocalisations,
                 depth_of_field_nm=modality_gui["psf_depth"].value,
+                precision_model=precision_model,
+                detection_psf_sigma_nm=detection_psf_sigma_nm,
             )
             update_message()
             update_plot(None)
@@ -1646,11 +1650,15 @@ def ui_select_modality(experiment):
             lateral_precision = info["emitters"]["lateral_precision"]
             axial_precision = info["emitters"]["axial_precision"]
             nlocalisations = info["emitters"]["nlocalisations"]
+            precision_model = info["emitters"].get("precision_model", "fixed")
+            detection_psf_sigma_nm = info["emitters"].get("detection_psf_sigma_nm", 100)
             if lateral_precision is not None and axial_precision is not None and nlocalisations is not None:
                 modality_gui["simulate_localistations"].value = True
                 modality_gui["lateral_precision"].value = lateral_precision
                 modality_gui["axial_precision"].value = axial_precision
                 modality_gui["nlocalisations"].value = nlocalisations
+                modality_gui["precision_model"].value = precision_model
+                modality_gui["detection_psf_sigma_nm"].value = detection_psf_sigma_nm
             else:
                 modality_gui["simulate_localistations"].value = False
 
@@ -1794,6 +1802,22 @@ def ui_select_modality(experiment):
         vmin=1,
         vmax=1000,
         step=1,
+        style={"description_width": "initial"},
+    )
+    modality_gui.add_dropdown(
+        "precision_model",
+        description="Precision model",
+        options=["fixed", "photon_limited"],
+        value="fixed",
+        style={"description_width": "initial"},
+    )
+    modality_gui.add_bounded_float_text(
+        tag="detection_psf_sigma_nm",
+        description="Detection PSF (σ) (nm)",
+        value=100,
+        vmin=10,
+        vmax=500,
+        step=5,
         style={"description_width": "initial"},
     )
     modality_gui.add_custom_widget(
