@@ -1962,4 +1962,81 @@ def ui_run_experiment(experiment):
         style={"button_color": select_colour}
     )
     run_gui["Acquire"].on_click(run_simulation)
+
+    # ========== Run Replicates Section ==========
+    run_gui.add_HTML("replicates_header", "<b>Run multiple independent realisations</b>")
+    run_gui.add_int_slider(
+        "n_replicates",
+        description="Number of realisations:",
+        min=2, max=100, value=10,
+        continuous_update=False,
+        style={"description_width": "initial"},
+    )
+    run_gui.add_bounded_int_text(
+        "replicate_seed",
+        description="Random seed (0 = not reproducible):",
+        vmin=0, vmax=2**31 - 1, value=0,
+        style={"description_width": "initial"},
+    )
+    run_gui.add_int_slider(
+        "n_examples",
+        description="Examples to show:",
+        min=1, max=10, value=4,
+        continuous_update=False,
+        style={"description_width": "initial"},
+    )
+    run_gui.add_HTML("replicates_message", "", style=dict(font_weight="bold"))
+    run_gui.add_output("replicates_output")
+
+    def run_replicates_callback(b):
+        seed = run_gui["replicate_seed"].value or None     # 0 → None (not reproducible)
+        experiment.random_seed = seed
+        experiment._seed_generator = None                  # reset child-seed generator
+
+        n = run_gui["n_replicates"].value
+        n_show = min(run_gui["n_examples"].value, n)
+        run_gui["replicates_message"].value = f"Running {n} realisations..."
+        run_replicates_button.disabled = True
+
+        try:
+            with io.capture_output():
+                results = experiment.run_replicates(n_replicates=n)
+
+            modalities = list(experiment.imaging_modalities)
+            fig, axes = plt.subplots(
+                len(modalities), n_show,
+                figsize=(1.7 * n_show, 1.8 * len(modalities)),
+                squeeze=False,
+            )
+            for r, modality in enumerate(modalities):
+                for k in range(n_show):
+                    img = np.asarray(results[k]["images"][modality]["ch0"])
+                    if img.ndim == 3:
+                        img = img.sum(axis=0)
+                    axes[r, k].imshow(img, cmap="magma")
+                    axes[r, k].set_xticks([])
+                    axes[r, k].set_yticks([])
+                axes[r, 0].set_ylabel(modality, fontsize=9)
+
+            plt.tight_layout()
+            run_gui["replicates_output"].clear_output()
+            with run_gui["replicates_output"]:
+                plt.show()
+
+            run_gui["replicates_message"].value = (
+                f"✅ {n} realisations completed in {', '.join(modalities)}."
+            )
+        except Exception as e:
+            run_gui["replicates_message"].value = f"⚠️ {e}"
+        finally:
+            run_replicates_button.disabled = False
+
+    run_replicates_button = widgets.Button(
+        description="Run Replicates",
+        icon=select_icon,
+        style={"button_color": select_colour},
+    )
+    run_replicates_button.on_click(run_replicates_callback)
+    run_gui.elements["run_replicates_button"] = run_replicates_button
+
     return run_gui
