@@ -1988,6 +1988,39 @@ def ui_run_experiment(experiment):
     run_gui.add_HTML("replicates_message", "", style=dict(font_weight="bold"))
     run_gui.add_output("replicates_output")
 
+    def _replicates_directory(name):
+        # dedicated folder per run, with a counter so earlier results are kept
+        base = os.path.join(experiment.output_directory, f"{name}_replicates")
+        out_dir = base
+        count = 1
+        while os.path.exists(out_dir):
+            out_dir = f"{base}_{count}"
+            count += 1
+        os.makedirs(out_dir)
+        return out_dir
+
+    def _save_replicate_images(results, out_dir, name):
+        # as in SweepGenerator.save_images: one stack per modality and channel,
+        # replicates one after the other; one file per replicate if sizes differ
+        for modality, channels in results[0]["images"].items():
+            for channel in channels:
+                replicates = [
+                    np.asarray(r["images"][modality][channel]) for r in results
+                ]
+                base = f"{name}_{modality}_{channel}"
+                shapes = {np.shape(replicate)[1:] for replicate in replicates}
+                if len(shapes) == 1:
+                    tif.imwrite(
+                        os.path.join(out_dir, base + ".tiff"),
+                        np.concatenate(replicates),
+                    )
+                else:
+                    for i, replicate in enumerate(replicates):
+                        tif.imwrite(
+                            os.path.join(out_dir, f"{base}_rep{i:03d}.tiff"),
+                            replicate,
+                        )
+
     def run_replicates_callback(b):
         seed = run_gui["replicate_seed"].value or None     # 0 → None (not reproducible)
         experiment.random_seed = seed
@@ -1999,8 +2032,18 @@ def ui_run_experiment(experiment):
         run_replicates_button.disabled = True
 
         try:
+            sav_dir = run_gui["saving_directory"].value
+            if sav_dir is not None:
+                experiment.output_directory = sav_dir
+            name = run_gui["experiment_name"].value
+            experiment.experiment_id = name
+            out_dir = _replicates_directory(name)
             with io.capture_output():
-                results = experiment.run_replicates(n_replicates=n)
+                # also writes the parameters and positions of every replicate
+                results = experiment.run_replicates(
+                    n_replicates=n, export_directory=out_dir
+                )
+            _save_replicate_images(results, out_dir, name)
 
             modalities = list(experiment.imaging_modalities)
             fig, axes = plt.subplots(
@@ -2024,7 +2067,8 @@ def ui_run_experiment(experiment):
                 plt.show()
 
             run_gui["replicates_message"].value = (
-                f"✅ {n} realisations completed in {', '.join(modalities)}."
+                f"✅ {n} realisations completed in {', '.join(modalities)}. "
+                f"Saved to {out_dir}"
             )
         except Exception as e:
             run_gui["replicates_message"].value = f"⚠️ {e}"
