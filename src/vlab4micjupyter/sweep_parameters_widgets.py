@@ -92,6 +92,25 @@ def add_extra_sweep_parameters(sweep_gen):
             group.setdefault(param_name, copy.deepcopy(settings))
 
 
+def reset_simulations(sweep_gen, samples=True):
+    """
+    Discard the simulations of an earlier run, so the next analysis simulates
+    again with the current settings. run_analysis only simulates when there
+    are no acquisitions yet.
+
+    Parameters
+    ----------
+    sweep_gen : object
+        The sweep generator object.
+    samples : bool, optional
+        Also discard the virtual samples (needed when the structure, probes or
+        sample parameters change). Default True.
+    """
+    if samples:
+        sweep_gen.virtual_samples = None
+    sweep_gen.acquisition_outputs = None
+
+
 def format_parameter_name(param_name):
     """
     Convert underscore parameter names to natural language format.
@@ -314,6 +333,7 @@ def select_probes_and_mods(sweep_gen):
     def select_str(b):
         sweep_gen.modalities = list(widget_modules["modalities"].value)
         sweep_gen.probes = list(widget_modules["probes"].value)
+        reset_simulations(sweep_gen)
         ez_sweep["Select"].disabled = True
         for name in tab_name:
             widget_modules[name].disabled = True
@@ -373,6 +393,7 @@ def probe_normals_widget(sweep_gen):
 
     def set_normals(b):
         mode = gui["mode"].value
+        reset_simulations(sweep_gen)
         if mode == "default":
             sweep_gen.structure_normal_params = None
             gui["message"].value = "Probe normals: structure default"
@@ -563,6 +584,7 @@ def configure_modalities_widget(sweep_gen):
 
     def store(name):
         """Store the configured modality as the template the sweep reloads."""
+        reset_simulations(sweep_gen, samples=False)
         if name not in experiment.local_modalities_names:
             experiment.local_modalities_names.append(name)
         experiment.local_modalities_parameters[name] = copy.deepcopy(
@@ -627,11 +649,13 @@ def configure_modalities_widget(sweep_gen):
             gui["message"].value = "⚠️ Keep at least one modality."
             return
         experiment.update_modality(name, remove=True)
+        reset_simulations(sweep_gen, samples=False)
         gui["modality"].options = options
         gui["modality"].value = options[0]
         gui["message"].value = f"{name} removed."
 
     def set_bleaching(b):
+        reset_simulations(sweep_gen, samples=False)
         experiment.set_photobleaching_rate(gui["fluorophore"].value,
                                            gui["bleaching_rate"].value)
         gui["message"].value = (
@@ -750,10 +774,12 @@ def add_parameters_values(sweep_gen):
                         values=param_values,
                     )
 
+        reset_simulations(sweep_gen)
         sweep_parameter_gui["message"].value = "Parameters set successfully"
 
     def clear_parameters(b):
         sweep_gen.clear_sweep_parameters()
+        reset_simulations(sweep_gen)
         sweep_parameter_gui["message"].value = "All parameters cleared"
 
     sweep_parameter_gui["select_parameters"].on_click(set_param_ranges)
