@@ -1058,6 +1058,30 @@ def set_reference(sweep_gen):
     return reference
 
 
+def _sweep_size(sweep_gen):
+    """Number of virtual samples and of images that the sweep simulates."""
+    sweep_gen.create_parameters_iterables()
+
+    def count(combinations):
+        return len(combinations) if combinations else 1
+
+    n_samples = (
+        len(sweep_gen.structures or [None])
+        * len(sweep_gen.probes or [None])
+        * count(sweep_gen.probe_parameters)
+        * count(sweep_gen.structural_integrity_parameters)
+        * count(sweep_gen.vsample_parameters)
+        * sweep_gen.sweep_repetitions
+    )
+    n_images = (
+        n_samples
+        * len(sweep_gen.modalities or [None])
+        * count(sweep_gen.modality_parameters)
+        * count(sweep_gen.acquisition_parameters)
+    )
+    return n_samples, n_images
+
+
 def analyse_sweep(sweep_gen):
     """
     Create a widget for running the analysis sweep and saving results.
@@ -1103,17 +1127,36 @@ def analyse_sweep(sweep_gen):
         with io.capture_output() as captured:
             if sweep_gen.reference_image is None:
                 sweep_gen.generate_reference_image()
-        with analysis_widget["outputs"]:
-            print("Generating Virtual samples.")
-            print(
-                "Once created, a progress bar will show the image simulation progression"
-            )
-            sweep_gen.run_analysis(plots=plots, save=False)
-        analysis_widget["preview"].disabled = False
-        analysis_widget["saving_directory"].disabled = False
-        analysis_widget["save"].disabled = False
-        analysis_widget["output_name"].disabled = False
-        analysis_widget["analyse"].disabled = False
+        analysis_widget["outputs"].clear_output()
+        try:
+            with analysis_widget["outputs"]:
+                n_samples, n_images = _sweep_size(sweep_gen)
+                print(
+                    f"This sweep builds {n_samples} virtual sample(s) and simulates "
+                    f"{n_images} image(s)."
+                )
+                if sweep_gen.virtual_samples is None:
+                    print(
+                        f"Step 1/2: building {n_samples} virtual sample(s). There is "
+                        "no progress bar for this step, which can take minutes for "
+                        "large structures or many combinations..."
+                    )
+                    with io.capture_output():
+                        sweep_gen.generate_virtual_samples()
+                print(f"Step 2/2: simulating {n_images} image(s).")
+                sweep_gen.run_analysis(plots=plots, save=False)
+            analysis_widget["feedback"].value = "Analysis completed."
+            analysis_widget["preview"].disabled = False
+            analysis_widget["saving_directory"].disabled = False
+            analysis_widget["save"].disabled = False
+            analysis_widget["output_name"].disabled = False
+        except Exception as error:
+            # show the reason here: errors in button callbacks are not shown in the cell
+            analysis_widget["feedback"].value = f"⚠️ The analysis stopped: {error}"
+            with analysis_widget["outputs"]:
+                print(f"⚠️ {type(error).__name__}: {error}")
+        finally:
+            analysis_widget["analyse"].disabled = False
         update_sliders()
         #
     def update_sliders(from_sweep=True, disable_all=True):
@@ -1130,29 +1173,34 @@ def analyse_sweep(sweep_gen):
             analysis_widget["modality_template"].disabled = False
         else:
             analysis_widget["modality_template"].disabled = True
+            analysis_widget["modality_template"].value = 0
         if n_probes > 1 and flag:
             analysis_widget["probe_template"].max = n_probes - 1
             analysis_widget["probe_template"].disabled = False
         else:
             analysis_widget["probe_template"].disabled = True
+            analysis_widget["probe_template"].value = 0
         if sweep_gen.probe_parameters is not None and flag:
             n_probe_parameters = len(sweep_gen.probe_parameters.keys())
             analysis_widget["probe_parameters"].max = n_probe_parameters - 1
             analysis_widget["probe_parameters"].disabled = False
         else:
             analysis_widget["probe_parameters"].disabled = True
+            analysis_widget["probe_parameters"].value = 0
         if sweep_gen.structural_integrity_parameters is not None and flag:
             n_structural_integrity_parameters = len(sweep_gen.structural_integrity_parameters.keys())
             analysis_widget["structural_integrity_parameters"].max = n_structural_integrity_parameters - 1
             analysis_widget["structural_integrity_parameters"].disabled = False
         else:
             analysis_widget["structural_integrity_parameters"].disabled = True
+            analysis_widget["structural_integrity_parameters"].value = 0
         if sweep_gen.vsample_parameters is not None and flag:
             n_vsample_parameters = len(sweep_gen.vsample_parameters.keys())
             analysis_widget["vsample_parameters"].max = n_vsample_parameters - 1
             analysis_widget["vsample_parameters"].disabled = False
         else:
             analysis_widget["vsample_parameters"].disabled = True
+            analysis_widget["vsample_parameters"].value = 0
         if sweep_gen.acquisition_parameters is not None and flag:
             n_acquisition_parameters = len(
                 sweep_gen.acquisition_parameters.keys()
@@ -1163,12 +1211,14 @@ def analyse_sweep(sweep_gen):
             analysis_widget["acquisition_parameters"].disabled = False
         else:
             analysis_widget["acquisition_parameters"].disabled = True
+            analysis_widget["acquisition_parameters"].value = 0
         n_replicas = sweep_gen.sweep_repetitions
         if n_replicas >= 2 and flag:
             analysis_widget["replica_number"].max = n_replicas - 1
             analysis_widget["replica_number"].disabled = False
         else:
             analysis_widget["replica_number"].disabled = True
+            analysis_widget["replica_number"].value = 0
         
     def save_results(b):
         output_directory = analysis_widget["saving_directory"].selected_path
@@ -1219,7 +1269,29 @@ def analyse_sweep(sweep_gen):
     )
 
     # preview
+    # order of the indices in a combination ID (see sweep_generator.preview_image_output_by_ID)
+    id_sliders = [
+        "probe_template",
+        "probe_parameters",
+        "structural_integrity_parameters",
+        "vsample_parameters",
+        "modality_template",
+        None,  # modality parameters: no slider
+        "acquisition_parameters",
+    ]
+
+    def show_first_simulated_combination():
+        """Move the sliders to the first combination that was simulated."""
+        ids = list((sweep_gen.acquisition_outputs_parameters or {}).keys())
+        if not ids:
+            return
+        for tag, index in zip(id_sliders, ids[0].split("_")):
+            if tag is not None:
+                analysis_widget[tag].value = int(index)
+
     def update_plot(change):
+        if not sweep_gen.acquisition_outputs or not sweep_gen.acquisition_outputs_parameters:
+            return  # nothing simulated yet
         modality_template = analysis_widget["modality_template"].value
         probe_template = analysis_widget["probe_template"].value
         probe_parameters = analysis_widget["probe_parameters"].value
@@ -1239,7 +1311,18 @@ def analyse_sweep(sweep_gen):
             acquisition_parameters=acquisition_parameters,
             replica_number=replica_number,
             return_image=True,
-        )
+        ) or (None, None)
+        if image is None:
+            # combinations are skipped when no emitters were generated, e.g.
+            # with a labelling efficiency of 0 or a probe without epitopes
+            analysis_widget["preview_results"].clear_output()
+            analysis_widget["params_preview"].value = (
+                "<b>No simulation for this combination.</b> It was skipped because "
+                "no emitters were generated (e.g. a labelling efficiency of 0, or a "
+                "probe that finds no epitope on the structure). Choose another "
+                "combination with the sliders."
+            )
+            return
         figure, ax = plt.subplots(figsize=(8, 6))
         ax.imshow(image, cmap="gray")
         ax.axis("off")
@@ -1288,6 +1371,8 @@ def analyse_sweep(sweep_gen):
         ]
 
         update_widgets_visibility(analysis_widget, widgets_visibility)
+        if widgets_visibility["preview_results"]:
+            show_first_simulated_combination()
         update_plot(widgets_visibility["preview_results"])
 
     # preview widgets
