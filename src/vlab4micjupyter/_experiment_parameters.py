@@ -1503,7 +1503,15 @@ def ui_select_modality(experiment):
 
     # Widget group tags for visibility control
     psf_tags = ["lateral_resolution_nm", "axial_resolution_nm"]
-    loc_tags = ["simulate_localistations", "lateral_precision", "axial_precision", "nlocalisations", "precision_model", "detection_psf_sigma_nm"]
+    loc_tags = ["simulate_localistations", "nlocalisations", "precision_model"]
+    fixed_precision_tags = ["lateral_precision", "axial_precision"]
+    photon_limited_tags = [
+        "photon_limited_help",
+        "detection_psf_sigma_nm",
+        "camera_pixelsize_nm",
+        "background_photons",
+        "excess_noise_factor",
+    ]
 
     modality_gui.add_label(None, "Current modalities list:")
     modality_gui.add_HTML("message", "No modalities selected yet.")
@@ -1535,8 +1543,6 @@ def ui_select_modality(experiment):
         lateral_precision = modality_gui["lateral_precision"].value
         axial_precision = modality_gui["axial_precision"].value
         nlocalisations = modality_gui["nlocalisations"].value
-        precision_model = modality_gui["precision_model"].value
-        detection_psf_sigma_nm = modality_gui["detection_psf_sigma_nm"].value
         if selected_modality != "All":
             experiment.update_modality(
                 modality_name=selected_modality,
@@ -1549,8 +1555,11 @@ def ui_select_modality(experiment):
                 axial_precision=axial_precision,
                 nlocalisations=nlocalisations,
                 depth_of_field_nm=modality_gui["psf_depth"].value,
-                precision_model=precision_model,
-                detection_psf_sigma_nm=detection_psf_sigma_nm,
+                precision_model=modality_gui["precision_model"].value,
+                detection_psf_sigma_nm=modality_gui["detection_psf_sigma_nm"].value,
+                camera_pixelsize_nm=modality_gui["camera_pixelsize_nm"].value,
+                background_photons=modality_gui["background_photons"].value,
+                excess_noise_factor=modality_gui["excess_noise_factor"].value,
             )
             update_message()
             update_plot(None)
@@ -1594,6 +1603,24 @@ def ui_select_modality(experiment):
         if emitters is None:
             return False
         return emitters.get("lateral_precision") is not None
+
+    def set_group_visibility(advanced_open):
+        """Show the PSF, localisation and precision widgets that apply to the modality."""
+        is_smlm = _is_smlm_modality(modality_gui["modality"].value)
+        photon_limited = modality_gui["precision_model"].value == "photon_limited"
+        # localisations are not convolved with the PSF: PSF widths apply to other modalities
+        for tag in psf_tags:
+            widgets_visibility[tag] = advanced_open and not is_smlm
+        for tag in loc_tags:
+            widgets_visibility[tag] = advanced_open and is_smlm
+        for tag in fixed_precision_tags:
+            widgets_visibility[tag] = advanced_open and is_smlm and not photon_limited
+        for tag in photon_limited_tags:
+            widgets_visibility[tag] = advanced_open and is_smlm and photon_limited
+        update_widgets_visibility(modality_gui, widgets_visibility)
+
+    def on_precision_model_change(change):
+        set_group_visibility(widgets_visibility.get("pixelsize_nm", False))
 
     def update_plot(change):
         mod_name = modality_gui["modality"].value
@@ -1649,27 +1676,24 @@ def ui_select_modality(experiment):
             lateral_precision = info["emitters"]["lateral_precision"]
             axial_precision = info["emitters"]["axial_precision"]
             nlocalisations = info["emitters"]["nlocalisations"]
-            precision_model = info["emitters"].get("precision_model", "fixed")
-            detection_psf_sigma_nm = info["emitters"].get("detection_psf_sigma_nm", 100)
             if lateral_precision is not None and axial_precision is not None and nlocalisations is not None:
                 modality_gui["simulate_localistations"].value = True
                 modality_gui["lateral_precision"].value = lateral_precision
                 modality_gui["axial_precision"].value = axial_precision
                 modality_gui["nlocalisations"].value = nlocalisations
-                modality_gui["precision_model"].value = precision_model
-                modality_gui["detection_psf_sigma_nm"].value = detection_psf_sigma_nm
             else:
                 modality_gui["simulate_localistations"].value = False
+            emitters = info["emitters"]
+            modality_gui["precision_model"].value = (
+                emitters.get("precision_model") or "fixed"
+            )
+            for tag, default in photon_limited_defaults.items():
+                value = emitters.get(tag)
+                modality_gui[tag].value = default if value is None else value
 
             # If advanced params are currently open, refresh PSF/localisation group visibility
             if widgets_visibility.get("pixelsize_nm", False):
-                is_smlm = _is_smlm_modality(mod_name)
-                for tag in psf_tags:
-                    widgets_visibility[tag] = not is_smlm
-                for tag in loc_tags:
-                    widgets_visibility[tag] = is_smlm
-                # psf_voxel_nm and psf_depth are always visible (common widgets)
-                update_widgets_visibility(modality_gui, widgets_visibility)
+                set_group_visibility(True)
 
             modality_gui["preview_modality"].clear_output()
             with modality_gui["preview_modality"]:
@@ -1805,18 +1829,61 @@ def ui_select_modality(experiment):
     )
     modality_gui.add_dropdown(
         "precision_model",
-        description="Precision model",
+        description="Localisation precision",
         options=["fixed", "photon_limited"],
         value="fixed",
+        on_change=on_precision_model_change,
+        remember_value=False,
+        style={"description_width": "initial"},
+    )
+    modality_gui.add_HTML(
+        "photon_limited_help",
+        "The lateral precision follows from the photons per localisation "
+        "(Mortensen et al., 2010): the photon yield of the fluorophore per "
+        "second times the exposure time, set with the acquisition parameters "
+        "(e.g. AF647, 100,000 photons/s, and 10 ms: 1,000 photons). "
+        "The axial precision is 2.5 times the lateral.",
+    )
+    # defaults of the SMLM modality in VLab4Mic
+    photon_limited_defaults = {
+        "detection_psf_sigma_nm": 100,
+        "camera_pixelsize_nm": 100,
+        "background_photons": 10,
+        "excess_noise_factor": 1,
+    }
+    modality_gui.add_bounded_float_text(
+        tag="detection_psf_sigma_nm",
+        description="Detection PSFσ of the raw frames (nm)",
+        value=photon_limited_defaults["detection_psf_sigma_nm"],
+        vmin=1,
+        vmax=1000,
+        step=1,
         style={"description_width": "initial"},
     )
     modality_gui.add_bounded_float_text(
-        tag="detection_psf_sigma_nm",
-        description="Detection PSF (σ) (nm)",
-        value=100,
-        vmin=10,
-        vmax=500,
-        step=5,
+        tag="camera_pixelsize_nm",
+        description="Camera pixel size in the sample (nm)",
+        value=photon_limited_defaults["camera_pixelsize_nm"],
+        vmin=1,
+        vmax=1000,
+        step=1,
+        style={"description_width": "initial"},
+    )
+    modality_gui.add_bounded_float_text(
+        tag="background_photons",
+        description="Background photons per camera pixel",
+        value=photon_limited_defaults["background_photons"],
+        vmin=0,
+        vmax=100000,
+        step=1,
+        style={"description_width": "initial"},
+    )
+    modality_gui.add_dropdown(
+        "excess_noise_factor",
+        description="Camera",
+        options=[("sCMOS (excess noise 1)", 1), ("EMCCD (excess noise 2)", 2)],
+        value=photon_limited_defaults["excess_noise_factor"],
+        remember_value=False,
         style={"description_width": "initial"},
     )
     modality_gui.add_custom_widget(
@@ -1867,23 +1934,13 @@ def ui_select_modality(experiment):
 
     def toggle_advanced_parameters(b):
         advanced_open = not widgets_visibility["pixelsize_nm"]  # target state after toggle
-        is_smlm = _is_smlm_modality(modality_gui["modality"].value)
 
         # Common: always toggle with advanced panel
         widgets_visibility["pixelsize_nm"] = advanced_open
         widgets_visibility["psf_voxel_nm"] = advanced_open
         widgets_visibility["psf_depth"] = advanced_open
         widgets_visibility["update_modality_params"] = advanced_open
-
-        # PSF group: only visible for non-SMLM modalities when advanced is open
-        for tag in psf_tags:
-            widgets_visibility[tag] = advanced_open and not is_smlm
-
-        # Localisation group: only visible for SMLM modalities when advanced is open
-        for tag in loc_tags:
-            widgets_visibility[tag] = advanced_open and is_smlm
-
-        update_widgets_visibility(modality_gui, widgets_visibility)
+        set_group_visibility(advanced_open)
 
     widgets_visibility = {}
     _unstyle_widgets(modality_gui, widgets_visibility)
