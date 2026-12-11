@@ -626,12 +626,14 @@ def analyse_sweep(sweep_gen):
                 param1=param_names_set[0],
                 param2=param_names_set[1],
             )
-        if analysis_widget["metric"].value == "All":
-            sweep_gen.use_default_metrics()
-        elif analysis_widget["metric"].value == "SSIM":
-            sweep_gen.use_default_metrics(["ssim",])
-        elif analysis_widget["metric"].value == "Pearson":
-            sweep_gen.use_default_metrics(["pearson",])
+        metric = analysis_widget["metric"].value
+        # drop the default metrics of an earlier run; custom metrics are kept
+        for name in sweep_gen.default_metrics:
+            sweep_gen.metrics.pop(name, None)
+        if metric == "All":
+            sweep_gen.use_default_metrics(list(sweep_gen.default_metrics))
+        else:
+            sweep_gen.use_default_metrics([metric])
         sweep_gen.set_number_of_repetitions(analysis_widget["reps"].value)
         with io.capture_output() as captured:
             if sweep_gen.reference_image is None:
