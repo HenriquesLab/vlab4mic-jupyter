@@ -18,6 +18,10 @@ Functions
 - probe_normals_widget(sweep_gen):
     Returns a widget for choosing how probe normals are computed on the swept structure.
 
+- configure_modalities_widget(sweep_gen):
+    Returns a widget for setting the imaging details of the swept modalities
+    (resolution, point scanning, SMLM precision, named variants, photobleaching).
+
 - add_parameters_values(sweep_gen):
     Returns a widget for specifying parameter ranges and values to sweep.
 
@@ -70,6 +74,9 @@ EXTRA_SWEEP_PARAMETERS = {
         "position_jitter_nm": dict(ptype="numeric", wtype="float_slider", range=[0, 500, 10], nintervals=2),
         "random_rotations": dict(ptype="logical", wtype="logical"),
     },
+    "acquisition": {
+        "nframes": dict(ptype="numeric", wtype="int_slider", range=[1, 100, 1], nintervals=2),
+    },
 }
 
 
@@ -114,6 +121,7 @@ def format_parameter_name(param_name):
         "orientation_tilt_max": "Maximum Particle Tilt (°)",
         "position_jitter_nm": "Position Jitter (nm)",
         "random_rotations": "Random In-plane Rotations",
+        "nframes": "Number of Frames",
     }
 
     # Return mapped name if available, otherwise convert underscores to spaces
@@ -379,6 +387,274 @@ def probe_normals_widget(sweep_gen):
             gui["message"].value = f"Probe normals: {mode}{detail}"
 
     gui["set"].on_click(set_normals)
+    return gui
+
+
+def _modality_info(experiment, name):
+    """Current settings of a modality: as configured, or its stored template."""
+    if name in experiment.imaging_modalities:
+        return experiment.imaging_modalities[name]
+    return experiment.local_modalities_parameters.get(name)
+
+
+def _is_localisation_modality(info):
+    emitters = (info or {}).get("emitters") or {}
+    return emitters.get("lateral_precision") is not None
+
+
+def configure_modalities_widget(sweep_gen):
+    """
+    Create a widget for setting the imaging details of the swept modalities.
+
+    The sweep rebuilds every modality from the template stored in
+    sweep_gen.experiment.local_modalities_parameters. This widget configures
+    each modality on sweep_gen.experiment and stores it as that template, so
+    the sweep uses these settings: pixel size, PSF voxel size, effective
+    resolution and point scanning, or for SMLM the localisation precision
+    (fixed or photon-limited). A modality can also be copied under a new name
+    (e.g. "SMLM_photon_limited") to compare variants of one modality in a
+    single sweep. Photobleaching rates of fluorophores are also kept by the
+    sweep.
+
+    Run it after select_probes_and_mods: "Use these modalities in the sweep"
+    replaces the modalities selected there.
+
+    Parameters
+    ----------
+    sweep_gen : object
+        The sweep generator object.
+
+    Returns
+    -------
+    EZInput
+        Widget for modality settings.
+    """
+    experiment = sweep_gen.experiment
+    names = list(getattr(sweep_gen, "modalities", None) or [])
+    if not names:
+        names = [m for m in experiment.example_modalities if m != "All"][:1]
+    for name in names:
+        if name not in experiment.imaging_modalities:
+            with io.capture_output():
+                experiment.add_modality(name)
+    fluorophores = sorted(experiment.fluorophore_parameters) or ["AF647"]
+
+    gui = EZInput(title="sweep_modalities")
+    gui.add_HTML("modalities_header", "<b>Imaging details of the swept modalities</b>",
+                 style=dict(font_size="15px"))
+    gui.add_dropdown("modality", names, "Modality:", value=names[0], remember_value=False,
+                     style={"description_width": "initial"})
+    # common
+    gui.add_bounded_float_text("pixelsize_nm", "Pixel size (nm)", vmin=1, vmax=1000,
+                               value=100, step=1, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.add_bounded_float_text("psf_voxel_nm", "PSF voxel size (nm)", vmin=1, vmax=100,
+                               value=10, step=1, remember_value=False,
+                               style={"description_width": "initial"})
+    # PSF-based modalities
+    gui.add_bounded_float_text("lateral_resolution_nm", "Lateral resolution, PSF σ (nm)",
+                               vmin=1, vmax=1000, value=100, step=1, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.add_bounded_float_text("axial_resolution_nm", "Axial resolution, PSF σ (nm)",
+                               vmin=1, vmax=3000, value=300, step=1, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.add_check("scanning", "Point-scanning (exposure time is pixel dwell time)",
+                  value=False, remember_value=False)
+    # localisation-based modalities
+    gui.add_bounded_int_text("nlocalisations", "Mean localisations per emitter", vmin=1,
+                             vmax=1000, value=5, remember_value=False,
+                             style={"description_width": "initial"})
+    gui.add_dropdown("precision_model", ["fixed", "photon_limited"], "Localisation precision",
+                     value="fixed", remember_value=False,
+                     style={"description_width": "initial"})
+    gui.add_bounded_float_text("lateral_precision", "Lateral precision (nm)", vmin=0.1,
+                               vmax=500, value=5, step=0.5, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.add_bounded_float_text("axial_precision", "Axial precision (nm)", vmin=0.1,
+                               vmax=500, value=5, step=0.5, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.add_bounded_float_text("detection_psf_sigma_nm", "Detection PSFσ of the raw frames (nm)",
+                               vmin=1, vmax=1000, value=100, step=1, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.add_bounded_float_text("camera_pixelsize_nm", "Camera pixel size in the sample (nm)",
+                               vmin=1, vmax=1000, value=100, step=1, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.add_bounded_float_text("background_photons", "Background photons per camera pixel",
+                               vmin=0, vmax=100000, value=10, step=1, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.add_dropdown("excess_noise_factor",
+                     [("sCMOS (excess noise 1)", 1), ("EMCCD (excess noise 2)", 2)],
+                     "Camera", value=1, remember_value=False,
+                     style={"description_width": "initial"})
+    gui.elements["apply"] = widgets.Button(description="Update modality",
+                                           icon=update_icon,
+                                           style={"button_color": update_colour})
+    # variants
+    gui.add_HTML("variant_header", "<b>Copy the selected modality under a new name</b>",
+                 style=dict(font_size="15px"))
+    gui.add_text("variant_name", "New modality name:", value="", remember_value=False,
+                 style={"description_width": "initial"})
+    gui.elements["add_variant"] = widgets.Button(description="Add copy", icon=add_icon,
+                                                 style={"button_color": select_colour})
+    gui.elements["remove"] = widgets.Button(description="Remove selected modality",
+                                            icon=remove_icon,
+                                            style={"button_color": remove_colour})
+    # photobleaching
+    gui.add_HTML("bleaching_header", "<b>Photobleaching</b>", style=dict(font_size="15px"))
+    gui.add_dropdown("fluorophore", fluorophores, "Fluorophore:", value=fluorophores[0]
+                     if "AF647" not in fluorophores else "AF647", remember_value=False,
+                     style={"description_width": "initial"})
+    gui.add_bounded_float_text("bleaching_rate", "Photobleaching rate per frame (0 = none)",
+                               vmin=0, vmax=10, value=0, step=0.01, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.elements["set_bleaching"] = widgets.Button(description="Set photobleaching rate",
+                                                   icon=update_icon,
+                                                   style={"button_color": update_colour})
+    # finish
+    gui.elements["use"] = widgets.Button(description="Use these modalities in the sweep",
+                                         icon=select_icon,
+                                         style={"button_color": select_colour})
+    gui.add_HTML("message", "")
+
+    psf_tags = ["lateral_resolution_nm", "axial_resolution_nm", "scanning"]
+    loc_tags = ["nlocalisations", "precision_model"]
+    fixed_tags = ["lateral_precision", "axial_precision"]
+    photon_tags = ["detection_psf_sigma_nm", "camera_pixelsize_nm", "background_photons",
+                   "excess_noise_factor"]
+
+    # EZInput elements share one layout: give each its own, to show or hide it
+    widgets_visibility = {}
+    _unstyle_widgets(gui, widgets_visibility)
+
+    def set_visibility(*_):
+        info = _modality_info(experiment, gui["modality"].value)
+        is_loc = _is_localisation_modality(info)
+        photon = gui["precision_model"].value == "photon_limited"
+        for tag in psf_tags:
+            widgets_visibility[tag] = not is_loc
+        for tag in loc_tags:
+            widgets_visibility[tag] = is_loc
+        for tag in fixed_tags:
+            widgets_visibility[tag] = is_loc and not photon
+        for tag in photon_tags:
+            widgets_visibility[tag] = is_loc and photon
+        update_widgets_visibility(gui, widgets_visibility)
+
+    def load(*_):
+        info = _modality_info(experiment, gui["modality"].value)
+        if info is None:
+            return
+        psf, detector = info["psf_params"], info["detector"]
+        voxel = psf["voxelsize"][0]
+        gui["pixelsize_nm"].value = detector["pixelsize"] * 1000
+        gui["psf_voxel_nm"].value = voxel
+        gui["lateral_resolution_nm"].value = psf["std_devs"][0] * voxel
+        gui["axial_resolution_nm"].value = psf["std_devs"][2] * psf["voxelsize"][2]
+        gui["scanning"].value = bool(detector.get("scanning", False))
+        emitters = info.get("emitters") or {}
+        defaults = dict(nlocalisations=5, precision_model="fixed", lateral_precision=5,
+                        axial_precision=5, detection_psf_sigma_nm=100,
+                        camera_pixelsize_nm=100, background_photons=10,
+                        excess_noise_factor=1)
+        for tag, default in defaults.items():
+            value = emitters.get(tag)
+            gui[tag].value = default if value is None else value
+        set_visibility()
+
+    def store(name):
+        """Store the configured modality as the template the sweep reloads."""
+        if name not in experiment.local_modalities_names:
+            experiment.local_modalities_names.append(name)
+        experiment.local_modalities_parameters[name] = copy.deepcopy(
+            experiment.imaging_modalities[name])
+
+    def ensure(name):
+        if name not in experiment.imaging_modalities:
+            with io.capture_output():
+                experiment.add_modality(name)
+
+    def apply(b):
+        name = gui["modality"].value
+        ensure(name)
+        info = experiment.imaging_modalities[name]
+        settings = dict(pixelsize_nm=gui["pixelsize_nm"].value)
+        if gui["psf_voxel_nm"].value != info["psf_params"]["voxelsize"][0]:
+            settings["psf_voxel_nm"] = gui["psf_voxel_nm"].value
+        if _is_localisation_modality(info):
+            settings.update(
+                nlocalisations=gui["nlocalisations"].value,
+                precision_model=gui["precision_model"].value,
+                lateral_precision=gui["lateral_precision"].value,
+                axial_precision=gui["axial_precision"].value,
+                detection_psf_sigma_nm=gui["detection_psf_sigma_nm"].value,
+                camera_pixelsize_nm=gui["camera_pixelsize_nm"].value,
+                background_photons=gui["background_photons"].value,
+                excess_noise_factor=gui["excess_noise_factor"].value,
+            )
+        else:
+            settings.update(
+                lateral_resolution_nm=gui["lateral_resolution_nm"].value,
+                axial_resolution_nm=gui["axial_resolution_nm"].value,
+                scanning=gui["scanning"].value,
+                simulate_localistations=False,
+            )
+        with io.capture_output():
+            experiment.update_modality(name, **settings)
+        store(name)
+        gui["message"].value = f"✅ {name} updated."
+
+    def add_variant(b):
+        source = gui["modality"].value
+        name = gui["variant_name"].value.strip()
+        if not name or name in gui["modality"].options:
+            gui["message"].value = "⚠️ Type a new, unused modality name."
+            return
+        ensure(source)
+        with io.capture_output():
+            experiment.add_modality(name, modality_template=source)
+        experiment.imaging_modalities[name] = copy.deepcopy(experiment.imaging_modalities[source])
+        experiment.imaging_modalities[name]["modality"] = name
+        store(name)
+        gui["modality"].options = list(gui["modality"].options) + [name]
+        gui["modality"].value = name
+        gui["variant_name"].value = ""
+        gui["message"].value = f"✅ {name} added as a copy of {source}."
+
+    def remove(b):
+        name = gui["modality"].value
+        options = [m for m in gui["modality"].options if m != name]
+        if not options:
+            gui["message"].value = "⚠️ Keep at least one modality."
+            return
+        experiment.update_modality(name, remove=True)
+        gui["modality"].options = options
+        gui["modality"].value = options[0]
+        gui["message"].value = f"{name} removed."
+
+    def set_bleaching(b):
+        experiment.set_photobleaching_rate(gui["fluorophore"].value,
+                                           gui["bleaching_rate"].value)
+        gui["message"].value = (
+            f"✅ Photobleaching rate of {gui['fluorophore'].value}: "
+            f"{gui['bleaching_rate'].value:g} per frame. It only acts on frame series: "
+            "sweep the number of frames (acquisition) with more than 1 frame.")
+
+    def use(b):
+        selected = list(gui["modality"].options)
+        for name in selected:
+            ensure(name)
+            store(name)
+        sweep_gen.modalities = selected
+        gui["message"].value = "✅ Modalities of the sweep: " + ", ".join(selected)
+
+    gui["modality"].observe(load, names="value")
+    gui["precision_model"].observe(set_visibility, names="value")
+    gui["apply"].on_click(apply)
+    gui["add_variant"].on_click(add_variant)
+    gui["remove"].on_click(remove)
+    gui["set_bleaching"].on_click(set_bleaching)
+    gui["use"].on_click(use)
+    load()
     return gui
 
 
