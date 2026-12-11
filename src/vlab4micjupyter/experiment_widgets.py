@@ -30,6 +30,9 @@ Functions
 - run_experiment_widget(experiment):
     Returns a widget for running the experiment and previewing results.
 
+- setup_experiment_widget():
+    Returns a widget for setting up an experiment with optional random seed configuration.
+
 
 Each function returns an EZInput-based widget that can be displayed in a Jupyter notebook.
 """
@@ -248,3 +251,29 @@ def run_experiment_widget(experiment):
     preview_results = _experiment_visualisation.ui_preview_results(experiment)
     run_experiment = _bind_widgets(run_experiment, preview_results)
     return run_experiment
+
+
+def setup_experiment_widget(globals_dict=None):
+    """
+    Create a widget for setting up an experiment with optional random seed configuration.
+
+    This widget allows users to:
+    - Enable/disable random seed usage
+    - Specify a custom seed value for reproducibility
+    - Create the experiment with the selected configuration
+
+    Parameters
+    ----------
+    globals_dict : dict, optional
+        Global namespace dictionary (typically pass globals() from notebook).
+        If provided, clicking Setup will update globals_dict["my_experiment"].
+
+    Returns
+    -------
+    EZInput
+        The widget GUI for experiment setup.
+    """
+    setup_widget = _experiment_visualisation.ui_setup_experiment_with_seed(
+        globals_dict=globals_dict
+    )
+    return setup_widget

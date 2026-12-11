@@ -45,7 +45,6 @@ import tifffile as tif
 from IPython.utils import io
 from pathlib import Path
 import yaml
-import os
 
 select_colour = "#4daf4ac7"
 remove_colour = "#ff8000da"
@@ -304,6 +303,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
             fluorophore_parameters = copy.deepcopy(experiment.fluorophore_parameters_template)
             probe_fluorophore = probes_gui["fluorophore_name"].value
             fluorophore_parameters["emission"]["photon_yield"] = probes_gui["photon_yield"].value
+            fluorophore_parameters["emission"]["photobleaching_rate"] = probes_gui["photobleaching_rate"].value
             if save_new_fluorophore:
                 config_fluorophore_dir = local_configuration_dir / "fluorophores"
                 if config_fluorophore_dir.exists():
@@ -313,6 +313,10 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         else:
             fluorophore_parameters = None
         as_linker = probes_gui["as_linker"].value
+        if probes_gui["tilt"].value:
+            probe_tilt_theta = probes_gui["tilt_theta"].value
+        else:
+            probe_tilt_theta = None
         if probes_gui["wobble"].value:
             probe_wobble_theta = probes_gui["wobble_theta"].value
         else:
@@ -359,6 +363,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
                 labelling_efficiency=labelling_efficiency,
                 probe_distance_to_epitope=probe_distance_to_epitope,
                 as_primary=as_linker,
+                probe_tilt_theta=probe_tilt_theta,
                 probe_wobble_theta=probe_wobble_theta,
                 probe_DoL=probe_DoL,
                 probe_fluorophore=probe_fluorophore,
@@ -388,6 +393,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
                 labelling_efficiency=labelling_efficiency,
                 probe_distance_to_epitope=probe_distance_to_epitope,
                 as_primary=as_linker,
+                probe_tilt_theta=probe_tilt_theta,
                 probe_wobble_theta=probe_wobble_theta,
                 probe_DoL=probe_DoL,
                 probe_fluorophore=probe_fluorophore,
@@ -402,6 +408,7 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
                 labelling_efficiency=labelling_efficiency,
                 probe_distance_to_epitope=probe_distance_to_epitope,
                 as_primary=as_linker,
+                probe_tilt_theta=probe_tilt_theta,
                 probe_wobble_theta=probe_wobble_theta,
                 probe_DoL=probe_DoL,
                 probe_fluorophore=probe_fluorophore,
@@ -686,6 +693,15 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         description="Model as primary with epitope for secondary probe",
         value=False,
     )
+    probes_gui.add_checkbox("tilt", description="Enable tilt", value=False)
+    probes_gui.add_float_slider(
+        "tilt_theta",
+        value=0,
+        min=0,
+        max=90,
+        step=1,
+        description="Tilt range (degrees)",
+    )
     probes_gui.add_checkbox("wobble", description="Enable wobble", value=False)
     probes_gui.add_float_slider(
         "wobble_theta",
@@ -749,6 +765,13 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         value=10000,
         step=1,
         continuous_update=False,
+    )
+    probes_gui.add_float_text(
+        tag="photobleaching_rate",
+        description="Photobleaching rate (/second)",
+        value=0,
+        continuous_update=False,
+        style={"description_width": "initial"},
     )
     probes_gui.add_text(
         tag="fluorophore_name",
@@ -854,6 +877,12 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         probe_widgets_visibility["as_linker"] = not probe_widgets_visibility[
             "as_linker"
         ]
+        probe_widgets_visibility["tilt"] = not probe_widgets_visibility[
+            "tilt"
+        ]
+        probe_widgets_visibility["tilt_theta"] = (
+            not probe_widgets_visibility["tilt_theta"]
+        )
         probe_widgets_visibility["wobble"] = not probe_widgets_visibility[
             "wobble"
         ]
@@ -879,6 +908,9 @@ def ui_select_probe(experiment, local_configuration_dir = local_configuration_di
         )
         probe_widgets_visibility["photon_yield"] = (
             not probe_widgets_visibility["photon_yield"]
+        )
+        probe_widgets_visibility["photobleaching_rate"] = (
+            not probe_widgets_visibility["photobleaching_rate"]
         )
         probe_widgets_visibility["fluorophore_name"] = (
             not probe_widgets_visibility["fluorophore_name"]
@@ -1468,6 +1500,19 @@ def ui_select_modality(experiment):
         experiment.add_modality(modality_name=mod_names, save=True)
     experiment.build(modules=["imager"])
     modality_gui = EZInput(title="Modality selection")
+
+    # Widget group tags for visibility control
+    psf_tags = ["lateral_resolution_nm", "axial_resolution_nm"]
+    loc_tags = ["simulate_localistations", "nlocalisations", "precision_model"]
+    fixed_precision_tags = ["lateral_precision", "axial_precision"]
+    photon_limited_tags = [
+        "photon_limited_help",
+        "detection_psf_sigma_nm",
+        "camera_pixelsize_nm",
+        "background_photons",
+        "excess_noise_factor",
+    ]
+
     modality_gui.add_label(None, "Current modalities list:")
     modality_gui.add_HTML("message", "No modalities selected yet.")
 
@@ -1510,6 +1555,11 @@ def ui_select_modality(experiment):
                 axial_precision=axial_precision,
                 nlocalisations=nlocalisations,
                 depth_of_field_nm=modality_gui["psf_depth"].value,
+                precision_model=modality_gui["precision_model"].value,
+                detection_psf_sigma_nm=modality_gui["detection_psf_sigma_nm"].value,
+                camera_pixelsize_nm=modality_gui["camera_pixelsize_nm"].value,
+                background_photons=modality_gui["background_photons"].value,
+                excess_noise_factor=modality_gui["excess_noise_factor"].value,
             )
             update_message()
             update_plot(None)
@@ -1538,6 +1588,39 @@ def ui_select_modality(experiment):
         b2.disabled = True
         modality_gui["select_modalities"].disabled = True
         modality_gui["modality"].disabled = True
+
+    def _is_smlm_modality(mod_name):
+        """Return True if modality uses localisation rendering (SMLM-type)."""
+        if mod_name == "All":
+            return False
+        if mod_name in experiment.imaging_modalities:
+            info = experiment.imaging_modalities[mod_name]
+        elif mod_name in experiment.local_modalities_parameters:
+            info = experiment.local_modalities_parameters[mod_name]
+        else:
+            return False
+        emitters = info.get("emitters")
+        if emitters is None:
+            return False
+        return emitters.get("lateral_precision") is not None
+
+    def set_group_visibility(advanced_open):
+        """Show the PSF, localisation and precision widgets that apply to the modality."""
+        is_smlm = _is_smlm_modality(modality_gui["modality"].value)
+        photon_limited = modality_gui["precision_model"].value == "photon_limited"
+        # localisations are not convolved with the PSF: PSF widths apply to other modalities
+        for tag in psf_tags:
+            widgets_visibility[tag] = advanced_open and not is_smlm
+        for tag in loc_tags:
+            widgets_visibility[tag] = advanced_open and is_smlm
+        for tag in fixed_precision_tags:
+            widgets_visibility[tag] = advanced_open and is_smlm and not photon_limited
+        for tag in photon_limited_tags:
+            widgets_visibility[tag] = advanced_open and is_smlm and photon_limited
+        update_widgets_visibility(modality_gui, widgets_visibility)
+
+    def on_precision_model_change(change):
+        set_group_visibility(widgets_visibility.get("pixelsize_nm", False))
 
     def update_plot(change):
         mod_name = modality_gui["modality"].value
@@ -1600,7 +1683,18 @@ def ui_select_modality(experiment):
                 modality_gui["nlocalisations"].value = nlocalisations
             else:
                 modality_gui["simulate_localistations"].value = False
-            
+            emitters = info["emitters"]
+            modality_gui["precision_model"].value = (
+                emitters.get("precision_model") or "fixed"
+            )
+            for tag, default in photon_limited_defaults.items():
+                value = emitters.get(tag)
+                modality_gui[tag].value = default if value is None else value
+
+            # If advanced params are currently open, refresh PSF/localisation group visibility
+            if widgets_visibility.get("pixelsize_nm", False):
+                set_group_visibility(True)
+
             modality_gui["preview_modality"].clear_output()
             with modality_gui["preview_modality"]:
                 display(
@@ -1733,6 +1827,65 @@ def ui_select_modality(experiment):
         step=1,
         style={"description_width": "initial"},
     )
+    modality_gui.add_dropdown(
+        "precision_model",
+        description="Localisation precision",
+        options=["fixed", "photon_limited"],
+        value="fixed",
+        on_change=on_precision_model_change,
+        remember_value=False,
+        style={"description_width": "initial"},
+    )
+    modality_gui.add_HTML(
+        "photon_limited_help",
+        "The lateral precision follows from the photons per localisation "
+        "(Mortensen et al., 2010): the photon yield of the fluorophore per "
+        "second times the exposure time, set with the acquisition parameters "
+        "(e.g. AF647, 100,000 photons/s, and 10 ms: 1,000 photons). "
+        "The axial precision is 2.5 times the lateral.",
+    )
+    # defaults of the SMLM modality in VLab4Mic
+    photon_limited_defaults = {
+        "detection_psf_sigma_nm": 100,
+        "camera_pixelsize_nm": 100,
+        "background_photons": 10,
+        "excess_noise_factor": 1,
+    }
+    modality_gui.add_bounded_float_text(
+        tag="detection_psf_sigma_nm",
+        description="Detection PSFσ of the raw frames (nm)",
+        value=photon_limited_defaults["detection_psf_sigma_nm"],
+        vmin=1,
+        vmax=1000,
+        step=1,
+        style={"description_width": "initial"},
+    )
+    modality_gui.add_bounded_float_text(
+        tag="camera_pixelsize_nm",
+        description="Camera pixel size in the sample (nm)",
+        value=photon_limited_defaults["camera_pixelsize_nm"],
+        vmin=1,
+        vmax=1000,
+        step=1,
+        style={"description_width": "initial"},
+    )
+    modality_gui.add_bounded_float_text(
+        tag="background_photons",
+        description="Background photons per camera pixel",
+        value=photon_limited_defaults["background_photons"],
+        vmin=0,
+        vmax=100000,
+        step=1,
+        style={"description_width": "initial"},
+    )
+    modality_gui.add_dropdown(
+        "excess_noise_factor",
+        description="Camera",
+        options=[("sCMOS (excess noise 1)", 1), ("EMCCD (excess noise 2)", 2)],
+        value=photon_limited_defaults["excess_noise_factor"],
+        remember_value=False,
+        style={"description_width": "initial"},
+    )
     modality_gui.add_custom_widget(
         "update_modality_params",
         widgets.HBox,
@@ -1780,31 +1933,14 @@ def ui_select_modality(experiment):
         update_widgets_visibility(modality_gui, widgets_visibility)
 
     def toggle_advanced_parameters(b):
-        widgets_visibility["psf_depth"] = not widgets_visibility["psf_depth"]
-        widgets_visibility["update_modality_params"] = not widgets_visibility[
-            "update_modality_params"
-        ]
+        advanced_open = not widgets_visibility["pixelsize_nm"]  # target state after toggle
 
-        widgets_visibility["pixelsize_nm"] = not widgets_visibility["pixelsize_nm"]
-        widgets_visibility["lateral_resolution_nm"] = not widgets_visibility[
-            "lateral_resolution_nm"
-        ]
-        widgets_visibility["axial_resolution_nm"] = not widgets_visibility[
-            "axial_resolution_nm"
-        ]
-        widgets_visibility["psf_voxel_nm"] = not widgets_visibility["psf_voxel_nm"]
-        widgets_visibility["simulate_localistations"] = not widgets_visibility[
-            "simulate_localistations"        ]
-        widgets_visibility["lateral_precision"] = not widgets_visibility[
-            "lateral_precision"
-        ]
-        widgets_visibility["axial_precision"] = not widgets_visibility[
-            "axial_precision"
-        ]
-        widgets_visibility["nlocalisations"] = not widgets_visibility[
-            "nlocalisations"
-        ]
-        update_widgets_visibility(modality_gui, widgets_visibility)
+        # Common: always toggle with advanced panel
+        widgets_visibility["pixelsize_nm"] = advanced_open
+        widgets_visibility["psf_voxel_nm"] = advanced_open
+        widgets_visibility["psf_depth"] = advanced_open
+        widgets_visibility["update_modality_params"] = advanced_open
+        set_group_visibility(advanced_open)
 
     widgets_visibility = {}
     _unstyle_widgets(modality_gui, widgets_visibility)
@@ -1882,4 +2018,99 @@ def ui_run_experiment(experiment):
         style={"button_color": select_colour}
     )
     run_gui["Acquire"].on_click(run_simulation)
+
+    # ========== Run Replicates Section ==========
+    run_gui.add_HTML("replicates_header", "<b>Run multiple independent realisations</b>")
+    run_gui.add_int_slider(
+        "n_replicates",
+        description="Number of realisations:",
+        min=2, max=100, value=10,
+        continuous_update=False,
+        style={"description_width": "initial"},
+    )
+    run_gui.add_bounded_int_text(
+        "replicate_seed",
+        description="Random seed (0 = not reproducible):",
+        vmin=0, vmax=2**31 - 1, value=0,
+        style={"description_width": "initial"},
+    )
+    run_gui.add_int_slider(
+        "n_examples",
+        description="Examples to show:",
+        min=1, max=10, value=4,
+        continuous_update=False,
+        style={"description_width": "initial"},
+    )
+    run_gui.add_checkbox(
+        "stack_images",
+        description="Stack realisations in one file per modality",
+        value=True,
+    )
+    run_gui.add_HTML("replicates_message", "", style=dict(font_weight="bold"))
+    run_gui.add_output("replicates_output")
+
+    def run_replicates_callback(b):
+        seed = run_gui["replicate_seed"].value or None     # 0 → None (not reproducible)
+        experiment.random_seed = seed
+        experiment._seed_generator = None                  # reset child-seed generator
+
+        n = run_gui["n_replicates"].value
+        n_show = min(run_gui["n_examples"].value, n)
+        run_gui["replicates_message"].value = f"Running {n} realisations..."
+        run_replicates_button.disabled = True
+
+        try:
+            sav_dir = run_gui["saving_directory"].value
+            if sav_dir is not None:
+                experiment.output_directory = sav_dir
+            name = run_gui["experiment_name"].value
+            experiment.experiment_id = name
+            with io.capture_output():
+                # writes the images, parameters and positions of every replicate
+                results = experiment.run_replicates(
+                    n_replicates=n,
+                    export_directory=experiment.output_directory,
+                    name=name,
+                    stack_images=run_gui["stack_images"].value,
+                )
+            out_dir = experiment.replicates_directory
+
+            modalities = list(experiment.imaging_modalities)
+            fig, axes = plt.subplots(
+                len(modalities), n_show,
+                figsize=(1.7 * n_show, 1.8 * len(modalities)),
+                squeeze=False,
+            )
+            for r, modality in enumerate(modalities):
+                for k in range(n_show):
+                    img = np.asarray(results[k]["images"][modality]["ch0"])
+                    if img.ndim == 3:
+                        img = img.sum(axis=0)
+                    axes[r, k].imshow(img, cmap="magma")
+                    axes[r, k].set_xticks([])
+                    axes[r, k].set_yticks([])
+                axes[r, 0].set_ylabel(modality, fontsize=9)
+
+            plt.tight_layout()
+            run_gui["replicates_output"].clear_output()
+            with run_gui["replicates_output"]:
+                plt.show()
+
+            run_gui["replicates_message"].value = (
+                f"✅ {n} realisations completed in {', '.join(modalities)}. "
+                f"Saved to {out_dir}"
+            )
+        except Exception as e:
+            run_gui["replicates_message"].value = f"⚠️ {e}"
+        finally:
+            run_replicates_button.disabled = False
+
+    run_replicates_button = widgets.Button(
+        description="Run Replicates",
+        icon=select_icon,
+        style={"button_color": select_colour},
+    )
+    run_replicates_button.on_click(run_replicates_callback)
+    run_gui.elements["run_replicates_button"] = run_replicates_button
+
     return run_gui
