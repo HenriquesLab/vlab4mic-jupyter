@@ -15,6 +15,9 @@ Functions
 - select_probes_and_mods(sweep_gen):
     Returns a widget for selecting probes and imaging modalities for the sweep.
 
+- probe_normals_widget(sweep_gen):
+    Returns a widget for choosing how probe normals are computed on the swept structure.
+
 - add_parameters_values(sweep_gen):
     Returns a widget for specifying parameter ranges and values to sweep.
 
@@ -55,6 +58,32 @@ upload_icon = "fa-upload"
 view_icon = "fa-eye"
 save_icon = "fa-save"
 
+# Parameters of VLab4Mic 1.1 that the sweep generator accepts but that are not
+# listed in its parameter settings: {group: {name: settings}}
+EXTRA_SWEEP_PARAMETERS = {
+    "probe": {
+        "probe_tilt_theta": dict(ptype="numeric", wtype="float_slider", range=[0, 90, 5], nintervals=2),
+        "probe_wobble_theta": dict(ptype="numeric", wtype="float_slider", range=[0, 90, 5], nintervals=2),
+    },
+    "virtual_sample": {
+        "orientation_tilt_max": dict(ptype="numeric", wtype="float_slider", range=[0, 90, 5], nintervals=2),
+        "position_jitter_nm": dict(ptype="numeric", wtype="float_slider", range=[0, 500, 10], nintervals=2),
+        "random_rotations": dict(ptype="logical", wtype="logical"),
+    },
+}
+
+
+def add_extra_sweep_parameters(sweep_gen):
+    """
+    Add the parameters of EXTRA_SWEEP_PARAMETERS to the parameter settings of
+    the sweep generator, so that add_parameters_values lists them. Settings
+    already defined by VLab4Mic are kept.
+    """
+    for group_name, params in EXTRA_SWEEP_PARAMETERS.items():
+        group = sweep_gen.param_settings.setdefault(group_name, {})
+        for param_name, settings in params.items():
+            group.setdefault(param_name, copy.deepcopy(settings))
+
 
 def format_parameter_name(param_name):
     """
@@ -80,6 +109,11 @@ def format_parameter_name(param_name):
         "random_orientations": "Random Orientations",
         "number_of_particles": "Number of Particles",
         "exp_time": "Exposure Time",
+        "probe_tilt_theta": "Probe Tilt (°)",
+        "probe_wobble_theta": "Probe Wobble (°)",
+        "orientation_tilt_max": "Maximum Particle Tilt (°)",
+        "position_jitter_nm": "Position Jitter (nm)",
+        "random_rotations": "Random In-plane Rotations",
     }
 
     # Return mapped name if available, otherwise convert underscores to spaces
@@ -285,6 +319,69 @@ def select_probes_and_mods(sweep_gen):
     return ez_sweep
 
 
+def probe_normals_widget(sweep_gen):
+    """
+    Create a widget for choosing how probe normals are computed on every
+    structure of the sweep (see sweep_generator.set_structure_normal_params).
+
+    Parameters
+    ----------
+    sweep_gen : object
+        The sweep generator object.
+
+    Returns
+    -------
+    EZInput
+        Widget for probe normals selection.
+    """
+    gui = EZInput(title="probe_normals")
+    gui.add_dropdown(
+        "mode",
+        options=[
+            ("structure default", "default"),
+            ("scaling: from the centre of the structure", "scaling"),
+            ("local_plane: from a plane fitted to neighbouring epitopes", "local_plane"),
+        ],
+        value="default",
+        description="Probe normals",
+        remember_value=False,
+        style={"description_width": "initial"},
+    )
+    gui.add_bounded_int_text(
+        "n_neighbours",
+        description="Neighbouring epitopes per plane (local_plane)",
+        vmin=3,
+        vmax=100,
+        value=10,
+        remember_value=False,
+        style={"description_width": "initial"},
+    )
+    gui.add_HTML("message", "Probe normals: structure default")
+    gui.elements["set"] = widgets.Button(
+        description="Set probe normals",
+        icon=select_icon,
+        style={"button_color": select_colour},
+    )
+
+    def set_normals(b):
+        mode = gui["mode"].value
+        if mode == "default":
+            sweep_gen.structure_normal_params = None
+            gui["message"].value = "Probe normals: structure default"
+        else:
+            sweep_gen.set_structure_normal_params(
+                mode=mode, n_neighbours=int(gui["n_neighbours"].value)
+            )
+            detail = (
+                f", {gui['n_neighbours'].value} neighbouring epitopes"
+                if mode == "local_plane" else ""
+            )
+            gui["message"].value = f"Probe normals: {mode}{detail}"
+
+    gui["set"].on_click(set_normals)
+    return gui
+
+
 def add_parameters_values(sweep_gen):
     """
     Create a widget for specifying parameter ranges and values to sweep.
@@ -299,6 +396,7 @@ def add_parameters_values(sweep_gen):
     EZInput
         Widget for parameter range selection and sweep configuration.
     """
+    add_extra_sweep_parameters(sweep_gen)
     range_widgets = create_param_widgets(sweep_gen)
     sweep_parameter_gui = EZInput(
         title="sweep_parameters",
