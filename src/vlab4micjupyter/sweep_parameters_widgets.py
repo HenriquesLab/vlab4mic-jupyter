@@ -18,6 +18,9 @@ Functions
 - probe_normals_widget(sweep_gen):
     Returns a widget for choosing how probe normals are computed on the swept structure.
 
+- sample_parameters_widget(sweep_gen):
+    Returns a widget for the number of particles and the sample size of the sweep.
+
 - configure_modalities_widget(sweep_gen):
     Returns a widget for setting the imaging details of the swept modalities
     (resolution, point scanning, SMLM precision, named variants, photobleaching).
@@ -76,6 +79,7 @@ EXTRA_SWEEP_PARAMETERS = {
     },
     "acquisition": {
         "nframes": dict(ptype="numeric", wtype="int_slider", range=[1, 100, 1], nintervals=2),
+        "noise": dict(ptype="logical", wtype="logical"),
     },
 }
 
@@ -141,6 +145,7 @@ def format_parameter_name(param_name):
         "position_jitter_nm": "Position Jitter (nm)",
         "random_rotations": "Random In-plane Rotations",
         "nframes": "Number of Frames",
+        "noise": "Detector Noise",
     }
 
     # Return mapped name if available, otherwise convert underscores to spaces
@@ -423,6 +428,60 @@ def _is_localisation_modality(info):
     return emitters.get("lateral_precision") is not None
 
 
+def sample_parameters_widget(sweep_gen):
+    """
+    Create a widget for the number of particles and the size of the virtual
+    samples of the sweep. These settings apply to every parameter combination.
+
+    The sweep keeps the particle positions of its first virtual sample for
+    all the others, and stores them; setting the sample here discards them,
+    so they are drawn again for the new sample.
+
+    Parameters
+    ----------
+    sweep_gen : object
+        The sweep generator object.
+
+    Returns
+    -------
+    EZInput
+        Widget for the virtual sample parameters.
+    """
+    experiment = sweep_gen.experiment
+    params = experiment.virtualsample_params
+    dimensions = params.get("sample_dimensions") or [1000, 1000, 100]
+    gui = EZInput(title="sweep_sample")
+    gui.add_bounded_int_text("number_of_particles", "Number of particles", vmin=1,
+                             vmax=1000, value=int(params.get("number_of_particles") or 1),
+                             remember_value=False, style={"description_width": "initial"})
+    for axis, value in zip("xyz", dimensions):
+        gui.add_bounded_float_text(f"size_{axis}", f"Sample size in {axis} (nm)", vmin=1,
+                                   vmax=100000, value=float(value), step=10,
+                                   remember_value=False,
+                                   style={"description_width": "initial"})
+    gui.add_HTML("message", "")
+    gui.elements["set"] = widgets.Button(description="Set sample parameters",
+                                         icon=select_icon,
+                                         style={"button_color": select_colour})
+
+    def set_sample(b):
+        dims = [gui[f"size_{axis}"].value for axis in "xyz"]
+        experiment.set_virtualsample_params(
+            number_of_particles=int(gui["number_of_particles"].value),
+            sample_dimensions=dims,
+        )
+        # draw the particle positions again for the new sample
+        experiment.virtualsample_params.pop("relative_positions", None)
+        reset_simulations(sweep_gen)
+        gui["message"].value = (
+            f"✅ {gui['number_of_particles'].value} particle(s) in a sample of "
+            + " × ".join(f"{d:g}" for d in dims) + " nm"
+        )
+
+    gui["set"].on_click(set_sample)
+    return gui
+
+
 def configure_modalities_widget(sweep_gen):
     """
     Create a widget for setting the imaging details of the swept modalities.
@@ -471,6 +530,9 @@ def configure_modalities_widget(sweep_gen):
                                style={"description_width": "initial"})
     gui.add_bounded_float_text("psf_voxel_nm", "PSF voxel size (nm)", vmin=1, vmax=100,
                                value=10, step=1, remember_value=False,
+                               style={"description_width": "initial"})
+    gui.add_bounded_float_text("depth_of_field_nm", "PSF depth of field (nm)", vmin=1,
+                               vmax=10000, value=1000, step=10, remember_value=False,
                                style={"description_width": "initial"})
     # PSF-based modalities
     gui.add_bounded_float_text("lateral_resolution_nm", "Lateral resolution, PSF σ (nm)",
@@ -569,6 +631,8 @@ def configure_modalities_widget(sweep_gen):
         voxel = psf["voxelsize"][0]
         gui["pixelsize_nm"].value = detector["pixelsize"] * 1000
         gui["psf_voxel_nm"].value = voxel
+        if psf.get("depth") is not None:
+            gui["depth_of_field_nm"].value = psf["depth"] * psf["voxelsize"][2]
         gui["lateral_resolution_nm"].value = psf["std_devs"][0] * voxel
         gui["axial_resolution_nm"].value = psf["std_devs"][2] * psf["voxelsize"][2]
         gui["scanning"].value = bool(detector.get("scanning", False))
@@ -599,7 +663,8 @@ def configure_modalities_widget(sweep_gen):
         name = gui["modality"].value
         ensure(name)
         info = experiment.imaging_modalities[name]
-        settings = dict(pixelsize_nm=gui["pixelsize_nm"].value)
+        settings = dict(pixelsize_nm=gui["pixelsize_nm"].value,
+                        depth_of_field_nm=gui["depth_of_field_nm"].value)
         if gui["psf_voxel_nm"].value != info["psf_params"]["voxelsize"][0]:
             settings["psf_voxel_nm"] = gui["psf_voxel_nm"].value
         if _is_localisation_modality(info):
